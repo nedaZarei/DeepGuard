@@ -2,6 +2,7 @@ package llm
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Neda-Zarei/deep-guard/pkg/types"
 )
@@ -108,8 +109,9 @@ func ValidateAPIResponse(response *APIResponse) error {
 	}
 
 	// Validate each finding
-	for i, finding := range response.Findings {
-		if err := ValidateFinding(&finding, i); err != nil {
+	for i := range response.Findings {
+		response.Findings[i].Severity = strings.ToLower(response.Findings[i].Severity)
+		if err := ValidateFinding(&response.Findings[i], i); err != nil {
 			return err
 		}
 	}

@@ -230,6 +230,28 @@ func TestValidateAPIResponse_Valid(t *testing.T) {
 	}
 }
 
+func TestValidateAPIResponse_LowercasesSeverity(t *testing.T) {
+	response := &APIResponse{
+		Findings: []types.Finding{
+			{
+				Type:           "sql_injection",
+				Severity:       "CRITICAL",
+				Confidence:     0.9,
+				Line:           5,
+				Message:        "Test",
+				Recommendation: "Fix it",
+			},
+		},
+	}
+
+	if err := ValidateAPIResponse(response); err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if response.Findings[0].Severity != "critical" {
+		t.Errorf("Expected severity 'critical', got %q", response.Findings[0].Severity)
+	}
+}
+
 func TestValidateAPIResponse_EmptyFindings(t *testing.T) {
 	response := &APIResponse{
 		Findings: []types.Finding{},
