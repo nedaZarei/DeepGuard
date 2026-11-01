@@ -370,6 +370,18 @@ func TestParseResponseLenient(t *testing.T) {
 	}
 }
 
+func TestParseResponseLenient_DropsQuoteEscapes(t *testing.T) {
+	raw := `{"findings": [{"type": "xss", "severity": "high", "confidence": 0.9, "line": 3, "message": "request.args[\'q\'] reaches the page; path C:\\'x", "recommendation": "Escape it"}]}`
+
+	resp, err := ParseResponseLenient(raw)
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if got := resp.Findings[0].Message; got != `request.args['q'] reaches the page; path C:\'x` {
+		t.Errorf("Unexpected message: %q", got)
+	}
+}
+
 func TestTruncateForLog(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -154,6 +154,30 @@ func ParseResponseLenient(rawResponse string) (*APIResponse, error) {
 		}
 	}
 
+	if fixed := dropQuoteEscapes(extracted); fixed != extracted {
+		response, err = ParseResponse(fixed)
+		if err == nil {
+			log.Debug().Msg("successfully parsed JSON after dropping \\' escapes")
+			return response, nil
+		}
+	}
+
 	// All attempts failed
 	return nil, err
+}
+
+// dropQuoteEscapes turns \' into ' outside escaped backslashes. Python allows
+// \' but JSON does not, and local models copy it from the code they quote.
+func dropQuoteEscapes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			if s[i+1] != '\'' {
+				b.WriteByte(s[i])
+			}
+			i++
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
