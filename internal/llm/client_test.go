@@ -2,6 +2,10 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -231,5 +235,26 @@ func TestGapGPTBaseURL(t *testing.T) {
 
 	if GapGPTCDNURL != expectedCDN {
 		t.Errorf("expected cdn url %s, got %s", expectedCDN, GapGPTCDNURL)
+	}
+}
+
+func TestClient_SendsTemperatureZero(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{}"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	defer srv.Close()
+
+	if _, err := NewClientWithBaseURL("k", "m", srv.URL).Complete(context.Background(), "s", "u"); err != nil {
+		t.Fatal(err)
+	}
+	if temp, ok := body["temperature"].(float64); !ok || temp != 0 {
+		t.Fatalf("temperature = %v (present %v), want 0", body["temperature"], ok)
+	}
+	if body["response_format"] == nil || len(body["messages"].([]any)) != 2 {
+		t.Fatalf("request lost other fields: %v", body)
 	}
 }

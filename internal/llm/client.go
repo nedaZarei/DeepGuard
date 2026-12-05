@@ -1,11 +1,15 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/Neda-Zarei/deep-guard/internal/chunker"
 	"github.com/Neda-Zarei/deep-guard/internal/kb"
@@ -35,6 +39,7 @@ type Client struct {
 // an OpenAI-compatible proxy such as GapGPT).
 func NewClient(apiKey, model string) *Client {
 	config := openai.DefaultConfig(apiKey)
+	config.HTTPClient = &http.Client{Transport: zeroTemperature{http.DefaultTransport}}
 	if baseURL := os.Getenv("DEEPGUARD_OPENAI_BASE_URL"); baseURL != "" {
 		config.BaseURL = baseURL
 	}
@@ -49,6 +54,7 @@ func NewClient(apiKey, model string) *Client {
 // newClientWithBaseURL creates a new llm client with custom base url (for testing)
 func NewClientWithBaseURL(apiKey, model, baseURL string) *Client {
 	config := openai.DefaultConfig(apiKey)
+	config.HTTPClient = &http.Client{Transport: zeroTemperature{http.DefaultTransport}}
 	config.BaseURL = baseURL
 
 	return &Client{
@@ -313,4 +319,34 @@ func (c *Client) GetModel() string {
 // exceedsBudget checks if the cumulative cost exceeds the budget cap
 func (c *Client) ExceedsBudget(budgetCap float64) bool {
 	return c.tracker.ExceedsBudget(budgetCap)
+}
+
+// zeroTemperature sets "temperature": 0 on chat requests. go-openai drops a zero
+// temperature (omitempty), which leaves the server's default sampling temperature,
+// and its smallest non-zero float breaks the llama.cpp sampler behind Ollama.
+type zeroTemperature struct{ base http.RoundTripper }
+
+func (z zeroTemperature) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body == nil || !strings.HasSuffix(req.URL.Path, "/chat/completions") {
+		return z.base.RoundTrip(req)
+	}
+	raw, err := io.ReadAll(req.Body)
+	req.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	var body map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&body) == nil {
+		body["temperature"] = 0
+		if b, err := json.Marshal(body); err == nil {
+			raw = b
+		}
+	}
+	req = req.Clone(req.Context())
+	req.Body = io.NopCloser(bytes.NewReader(raw))
+	req.ContentLength = int64(len(raw))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+	return z.base.RoundTrip(req)
 }
