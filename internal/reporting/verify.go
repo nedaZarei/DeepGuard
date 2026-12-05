@@ -15,9 +15,9 @@ import (
 // The verifier sees one finding at a time with fresh context. Measured on
 // RealVuln it removed only false positives for a 7B model (13 of 13), so the
 // default on a failed call is to keep the finding.
-const verifyPrompt = `You are a senior application-security reviewer. A scanner reported one vulnerability at one code location. Decide from the code alone whether that report is correct. Respond ONLY with a JSON object.
+const verifySystem = `You are a senior application-security reviewer. A scanner reported one vulnerability at one code location. Decide from the code alone whether that report is correct. Respond ONLY with a JSON object.`
 
-Code (%s, lines %d-%d):
+const verifyUser = `Code (%s, lines %d-%d):
 ` + "```" + `
 %s
 ` + "```" + `
@@ -33,7 +33,7 @@ type verifyReply struct {
 
 // VerifyFindings re-checks every finding in isolation and drops those the
 // model rejects. A failed call keeps the finding.
-func VerifyFindings(ctx context.Context, findings []report.Finding, model Completer, logger zerolog.Logger) ([]report.Finding, report.VerifyStats) {
+func VerifyFindings(ctx context.Context, findings []report.Finding, root string, model Completer, logger zerolog.Logger) ([]report.Finding, report.VerifyStats) {
 	stats := report.VerifyStats{Enabled: true, TotalFindings: len(findings)}
 	files := map[string][]string{}
 	out := make([]report.Finding, 0, len(findings))
@@ -47,13 +47,13 @@ func VerifyFindings(ctx context.Context, findings []report.Finding, model Comple
 				out = append(out, f)
 				continue
 			}
-			lines = strings.Split(string(raw), "\n")
+			lines = splitLines(raw)
 			files[f.File] = lines
 		}
 		lo, hi, code := excerpt(lines, f.Line)
-		prompt := fmt.Sprintf(verifyPrompt, f.File, lo, hi, code, f.Type, f.Line, f.Message, f.Type)
+		user := fmt.Sprintf(verifyUser, displayPath(root, f.File), lo, hi, code, f.Type, f.Line, truncateNote(f.Message), f.Type)
 
-		reply, err := model.Complete(ctx, prompt)
+		reply, err := model.Complete(ctx, verifySystem, user)
 		if err == nil {
 			reply = strings.TrimSpace(reply)
 			if i, j := strings.Index(reply, "{"), strings.LastIndex(reply, "}"); i >= 0 && j > i {

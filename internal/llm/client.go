@@ -99,12 +99,15 @@ func (c *Client) Analyze(ctx context.Context, chunk chunker.CodeChunk, kbContext
 	return response, analyzeErr
 }
 
-// Complete sends a prompt with no chunk or KB context and returns the raw reply.
-// Used by post-processing stages (judge, verifier) that build their own prompts.
-func (c *Client) Complete(ctx context.Context, prompt string) (string, error) {
+// Complete sends a system and a user message, asks for a JSON object, and returns
+// the raw reply. Used by post-processing stages (judge, verifier) that build their own prompts.
+func (c *Client) Complete(ctx context.Context, system, user string) (string, error) {
 	var response *Response
 	err := withRetry(ctx, func(attemptCtx context.Context) error {
-		resp, err := c.callAPI(attemptCtx, prompt)
+		resp, err := c.callChat(attemptCtx, []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: system},
+			{Role: openai.ChatMessageRoleUser, Content: user},
+		}, &openai.ChatCompletionResponseFormat{Type: openai.ChatCompletionResponseFormatTypeJSONObject})
 		if err != nil {
 			return err
 		}
@@ -205,6 +208,10 @@ func (c *Client) AnalyzeWithParsing(ctx context.Context, chunk chunker.CodeChunk
 
 // callAPI makes a single api call to openai/gapgpt
 func (c *Client) callAPI(ctx context.Context, prompt string) (*Response, error) {
+	return c.callChat(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: prompt}}, nil)
+}
+
+func (c *Client) callChat(ctx context.Context, messages []openai.ChatCompletionMessage, format *openai.ChatCompletionResponseFormat) (*Response, error) {
 	// Space out calls across workers when a provider rate limit is configured.
 	if err := throttle(ctx); err != nil {
 		return nil, err
@@ -212,14 +219,10 @@ func (c *Client) callAPI(ctx context.Context, prompt string) (*Response, error) 
 
 	// create chat completion request
 	req := openai.ChatCompletionRequest{
-		Model: c.model,
-		Messages: []openai.ChatCompletionMessage{
-			{
-				Role:    openai.ChatMessageRoleUser,
-				Content: prompt,
-			},
-		},
-		Temperature: 0.0, // deterministic output for security analysis
+		Model:          c.model,
+		Messages:       messages,
+		Temperature:    0.0, // deterministic output for security analysis
+		ResponseFormat: format,
 	}
 
 	// call api

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rs/zerolog"
@@ -14,9 +17,9 @@ import (
 	"github.com/Neda-Zarei/deep-guard/internal/report"
 )
 
-// Completer answers a prompt. *llm.Client satisfies it.
+// Completer answers a system and a user message. *llm.Client satisfies it.
 type Completer interface {
-	Complete(ctx context.Context, prompt string) (string, error)
+	Complete(ctx context.Context, system, user string) (string, error)
 }
 
 // Findings this close (in lines) in the same file are one site.
@@ -30,9 +33,9 @@ const judgeContext = 15
 // sees every type reported at a site and keeps at most one. Asking for the
 // type name after a one-sentence description of the weakness, rather than a
 // letter, was what made a 7B model reliable at this.
-const judgePrompt = `You are a senior application-security reviewer adjudicating automated findings. Several scanners reported different vulnerability types at the same code location. Decide, from the code alone, which of the candidate reports describe a real, distinct vulnerability at that location. Usually one is right; sometimes none; rarely more than one. Respond ONLY with a JSON object.
+const judgeSystem = `You are a senior application-security reviewer adjudicating automated findings. Several scanners reported different vulnerability types at the same code location. Decide, from the code alone, which of the candidate reports describe a real, distinct vulnerability at that location. Usually one is right; sometimes none; rarely more than one. Respond ONLY with a JSON object.`
 
-Code (%s, lines %d-%d; the reported location is around line %d):
+const judgeUser = `Code (%s, lines %d-%d; the reported location is around line %d):
 ` + "```" + `
 %s
 ` + "```" + `
@@ -95,8 +98,9 @@ func excerpt(lines []string, center int) (int, int, string) {
 		hi = len(lines)
 	}
 	var b strings.Builder
+	w := len(strconv.Itoa(hi))
 	for i := lo; i <= hi; i++ {
-		fmt.Fprintf(&b, "%d: %s\n", i, lines[i-1])
+		fmt.Fprintf(&b, "%*d: %s\n", w, i, lines[i-1])
 	}
 	return lo, hi, strings.TrimRight(b.String(), "\n")
 }
@@ -129,7 +133,7 @@ func judgeLine(raw json.RawMessage) (int, bool) {
 // JudgeSites asks the model to pick one type per contested site. Sites with a
 // single type pass through untouched. A failed call keeps the site's findings
 // rather than dropping them, so an outage costs precision, not recall.
-func JudgeSites(ctx context.Context, findings []report.Finding, model Completer, logger zerolog.Logger) ([]report.Finding, report.JudgeStats) {
+func JudgeSites(ctx context.Context, findings []report.Finding, root string, model Completer, logger zerolog.Logger) ([]report.Finding, report.JudgeStats) {
 	stats := report.JudgeStats{Enabled: true, TotalFindings: len(findings)}
 	out := make([]report.Finding, 0, len(findings))
 
@@ -153,12 +157,12 @@ func JudgeSites(ctx context.Context, findings []report.Finding, model Completer,
 			out = append(out, site...)
 			continue
 		}
-		lines := strings.Split(string(raw), "\n")
+		lines := splitLines(raw)
 		sum := 0
 		for _, f := range site {
 			sum += f.Line
 		}
-		center := (sum + len(site)/2) / len(site)
+		center := int(math.RoundToEven(float64(sum) / float64(len(site))))
 		lo, hi, code := excerpt(lines, center)
 
 		types := make([]string, 0, len(best))
@@ -168,27 +172,30 @@ func JudgeSites(ctx context.Context, findings []report.Finding, model Completer,
 		sort.Strings(types)
 		var cands strings.Builder
 		for _, t := range types {
-			fmt.Fprintf(&cands, "- %s: %s\n", t, best[t].Message)
+			fmt.Fprintf(&cands, "- %s: %s\n", t, truncateNote(best[t].Message))
 		}
-		prompt := fmt.Sprintf(judgePrompt, site[0].File, lo, hi, center, code, strings.TrimRight(cands.String(), "\n"))
+		user := fmt.Sprintf(judgeUser, displayPath(root, site[0].File), lo, hi, center, code, strings.TrimRight(cands.String(), "\n"))
 
-		reply, err := model.Complete(ctx, prompt)
+		reply, err := model.Complete(ctx, judgeSystem, user)
 		if err == nil {
 			var parsed judgeReply
 			parsed, err = parseJudgeReply(reply)
 			if err == nil {
 				stats.Calls++
-				var kept []report.Finding
+				var named []string
 				for _, t := range parsed.SelectedTypes {
-					f, ok := best[strings.TrimSpace(t)]
-					if !ok {
-						continue
+					if _, ok := best[strings.TrimSpace(t)]; ok {
+						named = append(named, strings.TrimSpace(t))
 					}
+				}
+				sort.Strings(named)
+				var kept []report.Finding
+				if len(named) > 0 {
+					f := best[named[0]]
 					if n, ok := judgeLine(parsed.Line); ok && n >= lo && n <= hi && abs(n-f.Line) <= judgeSiteWindow*2 {
 						f.ReportedLine, f.Line = f.Line, n
 					}
 					kept = append(kept, f)
-					break
 				}
 				if len(kept) == 0 {
 					stats.SelectedNone++
@@ -211,4 +218,31 @@ func JudgeSites(ctx context.Context, findings []report.Finding, model Completer,
 		Int("contested", stats.SitesContested).Int("calls", stats.Calls).Int("none", stats.SelectedNone).
 		Int("removed", stats.Removed).Int("errors", stats.Errors).Msg("judge complete")
 	return out, stats
+}
+
+// displayPath shows a file relative to the scan root, as the evaluated prompts did.
+func displayPath(root, file string) string {
+	if root == "" {
+		return file
+	}
+	rel, err := filepath.Rel(root, file)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return file
+	}
+	return filepath.ToSlash(rel)
+}
+
+// truncateNote keeps the first 200 characters of a scanner note, as the evaluated prompts did.
+func truncateNote(s string) string {
+	if r := []rune(s); len(r) > 200 {
+		return string(r[:200])
+	}
+	return s
+}
+
+// splitLines treats \r\n and \r as line ends, as Python's text mode did when the
+// prompts were evaluated; otherwise CRLF files put a \r on every excerpt line.
+func splitLines(raw []byte) []string {
+	s := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	return strings.Split(strings.ReplaceAll(s, "\r", "\n"), "\n")
 }

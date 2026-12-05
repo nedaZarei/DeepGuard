@@ -372,13 +372,13 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	var judgeStats *report.JudgeStats
 	if cfg.Judge {
-		judged, js := reporting.JudgeSites(ctx, snappedFindings, llmClient, log.Logger)
+		judged, js := reporting.JudgeSites(ctx, snappedFindings, cfg.ScanPath, llmClient, log.Logger)
 		snappedFindings, judgeStats = judged, &js
 	}
 
 	var verifyStats *report.VerifyStats
 	if cfg.Verify {
-		verified, vs := reporting.VerifyFindings(ctx, snappedFindings, llmClient, log.Logger)
+		verified, vs := reporting.VerifyFindings(ctx, snappedFindings, cfg.ScanPath, llmClient, log.Logger)
 		snappedFindings, verifyStats = verified, &vs
 	}
 
