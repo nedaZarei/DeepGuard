@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"github.com/Neda-Zarei/deep-guard/internal/config"
+	"path/filepath"
 	"strings"
 	"text/template"
 
@@ -50,6 +51,9 @@ type FormattedKBEntry struct {
 // PromptRenderer handles template loading and rendering
 type PromptRenderer struct {
 	templates map[VulnerabilityType]*template.Template
+	// Root makes prompt file paths relative to it, so directory names above the
+	// project (e.g. a benchmark checkout called "vulnerable-app") never reach the model.
+	Root string
 }
 
 // NewPromptRenderer creates a new prompt renderer with all templates loaded
@@ -130,7 +134,7 @@ func (r *PromptRenderer) RenderPrompt(
 	params := TemplateParams{
 		Frameworks:     frameworks,
 		KBEntries:      formattedKB,
-		FilePath:       chunk.FilePath,
+		FilePath:       r.displayPath(chunk.FilePath),
 		LineStart:      chunk.StartLine,
 		LineEnd:        chunk.EndLine,
 		FunctionName:   chunk.FunctionName,
@@ -215,4 +219,15 @@ func FormatFrameworks(frameworks []string) string {
 		return "No frameworks detected"
 	}
 	return strings.Join(frameworks, ", ")
+}
+
+func (r *PromptRenderer) displayPath(path string) string {
+	if r.Root == "" {
+		return path
+	}
+	rel, err := filepath.Rel(r.Root, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return filepath.ToSlash(rel)
 }

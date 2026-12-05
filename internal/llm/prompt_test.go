@@ -487,3 +487,30 @@ func TestRenderPrompt_FrameworksAblationDropsFrameworksAndHints(t *testing.T) {
 		t.Fatal("ablated prompt still carries framework information")
 	}
 }
+
+func TestRenderPrompt_PathRelativeToRoot(t *testing.T) {
+	renderer, err := NewPromptRenderer()
+	if err != nil {
+		t.Fatalf("Failed to create renderer: %v", err)
+	}
+	renderer.Root = "/bench/repos/damn-vulnerable-app"
+	chunk := chunker.CodeChunk{
+		FilePath:     "/bench/repos/damn-vulnerable-app/views/user.py",
+		StartLine:    1,
+		EndLine:      2,
+		FunctionName: "get_user",
+		Language:     "python",
+		Source:       "def get_user(uid):\n    return db.execute(uid)",
+	}
+
+	prompt, err := renderer.RenderPrompt(VulnTypeSQLInjection, chunk, nil)
+	if err != nil {
+		t.Fatalf("Failed to render prompt: %v", err)
+	}
+	if !strings.Contains(prompt, "**File:** views/user.py") {
+		t.Error("Expected prompt to show the path relative to the root")
+	}
+	if strings.Contains(prompt, "damn-vulnerable") {
+		t.Error("Expected prompt not to contain directory names above the root")
+	}
+}

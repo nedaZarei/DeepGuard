@@ -279,6 +279,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	orchConfig.BudgetCap = cfg.BudgetCap
 	orchConfig.FallbackModel = cfg.FallbackModel
 	orchConfig.WorkerCount = cfg.WorkerCount
+	orchConfig.ScanRoot = cfg.ScanPath
 	orc, err := orchestrator.NewOrchestrator(orchConfig, llmClient, cfg.OpenAIModel)
 	if err != nil {
 		return fmt.Errorf("failed to create orchestrator: %w", err)

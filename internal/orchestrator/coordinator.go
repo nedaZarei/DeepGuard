@@ -96,6 +96,7 @@ func NewOrchestrator(config *OrchestratorConfig, client *llm.Client, model strin
 	if err != nil {
 		return nil, fmt.Errorf("failed to create prompt renderer: %w", err)
 	}
+	renderer.Root = config.ScanRoot
 
 	// A zero WorkerCount means "unset" (see config.DefaultWorkerCount); fall back
 	// to the package default rather than starting zero workers and hanging.

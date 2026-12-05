@@ -164,6 +164,7 @@ type OrchestratorConfig struct {
 	ErrorThreshold    int     // Max consecutive errors before stopping (default: 10)
 	WorkChannelSize   int     // Size of work channel buffer (default: 100)
 	ResultChannelSize int     // Size of result channel buffer (default: 100)
+	ScanRoot          string  // Prompts show file paths relative to this
 }
 
 // DefaultConfig returns the default orchestrator configuration
