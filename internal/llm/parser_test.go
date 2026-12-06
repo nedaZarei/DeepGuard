@@ -382,6 +382,58 @@ func TestParseResponseLenient_DropsQuoteEscapes(t *testing.T) {
 	}
 }
 
+func TestParseResponseLenient_DoublesUnknownEscapeInQuote(t *testing.T) {
+	raw := "{\n  \"findings\": [\n    {\n      \"type\": \"sql_injection\",\n      \"severity\": \"high\",\n      \"confidence\": 0.9,\n      \"line\": 67,\n" +
+		`      "quote": "cursor.execute(\"SELECT * FROM users WHERE name='\" + re.sub(r\"[^\w]\", \"\", name) + \"'\")",` + "\n" +
+		"      \"message\": \"SQL injection\",\n      \"recommendation\": \"Use parameterized queries\"\n    }\n  ]\n}"
+
+	resp, err := ParseResponseLenient(raw)
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if got := resp.Findings[0].Quote; got != `cursor.execute("SELECT * FROM users WHERE name='" + re.sub(r"[^\w]", "", name) + "'")` {
+		t.Errorf("Unexpected quote: %q", got)
+	}
+}
+
+func TestParseResponseLenient_EscapesBareQuotesInQuote(t *testing.T) {
+	raw := "```json\n{\n  \"findings\": [\n    {\n      \"type\": \"xss\",\n      \"severity\": \"high\",\n      \"confidence\": 0.9,\n      \"line\": 14,\n" +
+		`      "quote": "output = Jinja2.from_string(\"Welcome " + username + "!\").render()",` + "\n" +
+		"      \"message\": \"Unescaped user input\",\n      \"recommendation\": \"Escape it\"\n    }\n  ]\n}\n```"
+
+	resp, err := ParseResponseLenient(raw)
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if got := resp.Findings[0].Quote; got != `output = Jinja2.from_string("Welcome " + username + "!").render()` {
+		t.Errorf("Unexpected quote: %q", got)
+	}
+}
+
+func TestParseResponseLenient_AcceptsSingleQuotedValue(t *testing.T) {
+	raw := "{\n  \"findings\": [\n    {\n      \"type\": \"sql_injection\",\n      \"severity\": \"high\",\n      \"confidence\": 0.9,\n      \"line\": 10,\n" +
+		`      "quote": 'var query = "SELECT name FROM Users WHERE login='" + login + "'";',` + "\n" +
+		"      \"message\": \"SQL injection\",\n      \"recommendation\": \"Use parameterized queries\"\n    }\n  ]\n}"
+
+	resp, err := ParseResponseLenient(raw)
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if got := resp.Findings[0].Quote; got != `var query = "SELECT name FROM Users WHERE login='" + login + "'";` {
+		t.Errorf("Unexpected quote: %q", got)
+	}
+}
+
+func TestParseResponseLenient_IgnoresUnopenedTrailingFence(t *testing.T) {
+	resp, err := ParseResponseLenient("{\n  \"findings\": []\n}\n```")
+	if err != nil {
+		t.Fatalf("Expected no error, got: %v", err)
+	}
+	if len(resp.Findings) != 0 {
+		t.Errorf("Expected 0 findings, got %d", len(resp.Findings))
+	}
+}
+
 func TestTruncateForLog(t *testing.T) {
 	tests := []struct {
 		name     string

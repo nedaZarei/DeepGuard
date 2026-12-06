@@ -3,6 +3,7 @@ package llm
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Neda-Zarei/deep-guard/pkg/types"
@@ -154,10 +155,12 @@ func ParseResponseLenient(rawResponse string) (*APIResponse, error) {
 		}
 	}
 
-	if fixed := dropQuoteEscapes(extracted); fixed != extracted {
-		response, err = ParseResponse(fixed)
-		if err == nil {
-			log.Debug().Msg("successfully parsed JSON after dropping \\' escapes")
+	if i, j := strings.Index(extracted, "{"), strings.LastIndex(extracted, "}"); i >= 0 && j > i {
+		extracted = extracted[i : j+1]
+	}
+	for _, fixed := range []string{fixEscapes(extracted), fixEscapes(requoteStrings(extracted))} {
+		if response, err = ParseResponse(fixed); err == nil {
+			log.Debug().Msg("successfully parsed JSON after repairing strings")
 			return response, nil
 		}
 	}
@@ -166,14 +169,48 @@ func ParseResponseLenient(rawResponse string) (*APIResponse, error) {
 	return nil, err
 }
 
-// dropQuoteEscapes turns \' into ' outside escaped backslashes. Python allows
-// \' but JSON does not, and local models copy it from the code they quote.
-func dropQuoteEscapes(s string) string {
+// stringField matches a one-line `"key": "value",` pair, value taken up to the last quote.
+var stringField = regexp.MustCompile(`^(\s*"\w+":\s*)(?:"(.*)"|'(.*)')(\s*,?\s*)$`)
+
+// requoteStrings rewrites each one-line string value as valid JSON. Local models
+// copy code into these strings with its quotes unescaped or wrapped in '.
+func requoteStrings(s string) string {
+	lines := strings.Split(s, "\n")
+	for k, line := range lines {
+		if m := stringField.FindStringSubmatch(line); m != nil {
+			lines[k] = m[1] + `"` + escapeBareQuotes(m[2]+m[3]) + `"` + m[4]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func escapeBareQuotes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s):
+			b.WriteString(s[i : i+2])
+			i++
+		case s[i] == '"':
+			b.WriteString(`\"`)
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
+// fixEscapes turns \' into ' and doubles the backslash of any other escape JSON does not know.
+func fixEscapes(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' && i+1 < len(s) {
-			if s[i+1] != '\'' {
-				b.WriteByte(s[i])
+			switch c := s[i+1]; {
+			case c == '\'':
+			case strings.IndexByte(`"\\/bfnrtu`, c) >= 0:
+				b.WriteByte('\\')
+			default:
+				b.WriteString(`\\`)
 			}
 			i++
 		}
