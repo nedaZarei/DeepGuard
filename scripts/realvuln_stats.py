@@ -9,8 +9,9 @@ number depends on which repos are in the set, which is the dominant source of
 uncertainty with a handful of repos).
 
 For a pair of slugs: paired comparison on the same repos only. Reports the
-per-repo F1 difference, a sign test, and a paired permutation test on the
-micro-F1 difference (sign-flip of per-repo contributions, 10,000 permutations).
+per-repo F1 difference, a sign test, a paired permutation test on the
+micro-F1 difference (sign-flip of per-repo contributions, 10,000 permutations),
+and an exact McNemar test on recall over the same GT entries (single runs only).
 
 Usage:
   RV=~/Documents/university/Real-Vuln-Benchmark python3 scripts/realvuln_stats.py \\
@@ -102,6 +103,34 @@ def per_repo(slug: str, gt_dir: str, inscope: set | None, unit: str = "repo") ->
     return {key: tuple(v / runs[key.split("/", 1)[0]] for v in vals) for key, vals in out.items()}
 
 
+def detected(slug: str, gt_dir: str, inscope: set | None) -> tuple[dict, dict, bool]:
+    """Per repo: ids of GT entries found (TP) and of all scored vulnerable entries; and whether any repo has several runs."""
+    found, vulns, multi = {}, {}, False
+    for res in sorted(glob.glob(f"{RV}/scan-results/realvuln-*/{slug}/*.json")):
+        if res.endswith(".metrics.json"):
+            continue
+        repo = res.split("/")[-3]
+        multi = multi or repo in found
+        fs = get_parser(slug).parse(res)
+        if inscope is not None:
+            fs = [x for x in fs if x.cwe in inscope]
+        for m in match_findings(fs, load_ground_truth(f"{RV}/{gt_dir}/{repo}/ground-truth.json")):
+            if m.classification in ("TP", "FN"):
+                vulns.setdefault(repo, set()).add(m.ground_truth_id)
+            if m.classification == "TP":
+                found.setdefault(repo, set()).add(m.ground_truth_id)
+        found.setdefault(repo, set())
+    return found, vulns, multi
+
+
+def mcnemar_exact(b: int, c: int) -> float:
+    """Two-sided exact McNemar p-value from the discordant counts."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
+
+
 def micro(rows: dict, repos) -> tuple[float, float, float, float, float, float]:
     tp = sum(rows.get(r, (0, 0, 0))[0] for r in repos); fp = sum(rows.get(r, (0, 0, 0))[1] for r in repos)
     fn = sum(rows.get(r, (0, 0, 0))[2] for r in repos)
@@ -173,9 +202,10 @@ def main() -> int:
         tp, fp, fn, p, r, f = micro(rows[s], repos)
         pl, ph = wilson(tp, tp + fp); rl, rh = wilson(tp, tp + fn)
         bl, bh = bootstrap_f1(rows[s], repos)
-        print(f"{s:<32}{len(repos):>6}{tp:>7.1f}{fp:>7.1f}{fn:>7.1f}{p:>7.3f} [{pl:.3f},{ph:.3f}]{r:>7.3f} [{rl:.3f},{rh:.3f}]{f:>7.3f} [{bl:.3f},{bh:.3f}]")
+        macro = sum(prf(*rows[s][k])[2] for k in repos) / len(repos)
+        print(f"{s:<32}{len(repos):>6}{tp:>7.1f}{fp:>7.1f}{fn:>7.1f}{p:>7.3f} [{pl:.3f},{ph:.3f}]{r:>7.3f} [{rl:.3f},{rh:.3f}]{f:>7.3f} [{bl:.3f},{bh:.3f}] macro {macro:.3f}")
         out["scanners"][s] = {"repos": repos, "TP": tp, "FP": fp, "FN": fn, "precision": p, "precision_ci": [pl, ph],
-                              "recall": r, "recall_ci": [rl, rh], "f1": f, "f1_bootstrap_ci": [bl, bh]}
+                              "recall": r, "recall_ci": [rl, rh], "f1": f, "f1_bootstrap_ci": [bl, bh], "macro_f1": macro}
 
     for pair in args.pairs:
         a, b = pair.split(":")
@@ -195,6 +225,16 @@ def main() -> int:
         print(f"  paired permutation p={pperm:.4f}   sign test p={psign:.4f}")
         out["pairs"][pair] = {"repos": shared, "f1_a": fa, "f1_b": fb, "diff": fa - fb, "per_repo_diffs": dict(zip(shared, diffs)),
                               "wins_a": wins, "perm_p": pperm, "sign_p": psign}
+        (da, va, ma), (db, _, mb) = detected(a, gt_dir, inscope), detected(b, gt_dir, inscope)
+        if ma or mb:
+            print("  McNemar: skipped, a slug has several runs per repo")
+            continue
+        repos_b = sorted({repo_of(k) for k in shared})
+        only_a = sum(len(da.get(r, set()) - db.get(r, set())) for r in repos_b)
+        only_b = sum(len(db.get(r, set()) - da.get(r, set())) for r in repos_b)
+        pmc = mcnemar_exact(only_a, only_b)
+        print(f"  McNemar on {sum(len(va.get(r, set())) for r in repos_b)} GT entries: found only by {a} {only_a}, only by {b} {only_b}, p={pmc:.4f}")
+        out["pairs"][pair].update({"mcnemar_only_a": only_a, "mcnemar_only_b": only_b, "mcnemar_p": pmc})
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     suffix = "" if args.unit == "repo" else f"-{args.unit}"
