@@ -321,6 +321,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 		if config.Ablated("ast") {
 			fileChunks = chunker.WindowChunks(content, absPath, file.Language, frameworks, 60)
 		}
+		if config.Ablated("file") {
+			fileChunks = chunker.WindowChunks(content, absPath, file.Language, frameworks, strings.Count(string(content), "\n")+1)
+		}
 		tree.Close()
 		if err != nil {
 			log.Warn().Err(err).Str("file", file.Path).Msg("failed to chunk file, skipping")
