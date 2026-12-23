@@ -25,6 +25,10 @@ const (
 	VulnTypeFormatString            VulnerabilityType = "format_string"
 	VulnTypeUseAfterFree            VulnerabilityType = "use_after_free"
 	VulnTypeIntegerOverflow         VulnerabilityType = "integer_overflow"
+
+	// VulnTypeGeneral names the one prompt that covers all nine web types. It is a
+	// prompt, not a finding type: findings carry the type the model picked.
+	VulnTypeGeneral VulnerabilityType = "general"
 )
 
 // frameworkHintsMap contains framework-specific guidance for each vulnerability type

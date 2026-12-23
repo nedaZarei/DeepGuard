@@ -9,6 +9,7 @@ import (
 
 	"github.com/Neda-Zarei/deep-guard/internal/budget"
 	"github.com/Neda-Zarei/deep-guard/internal/chunker"
+	"github.com/Neda-Zarei/deep-guard/internal/config"
 	"github.com/Neda-Zarei/deep-guard/internal/llm"
 	"github.com/Neda-Zarei/deep-guard/internal/rag"
 	"github.com/Neda-Zarei/deep-guard/pkg/types"
@@ -314,6 +315,10 @@ func (o *Orchestrator) AnalyzeRepositoryAllTypes(
 		default:
 			hasWeb = true
 		}
+	}
+
+	if config.Ablated("types") {
+		webTypes = []string{string(llm.VulnTypeGeneral)}
 	}
 
 	var vulnTypes []string

@@ -84,6 +84,7 @@ func NewPromptRenderer() (*PromptRenderer, error) {
 		VulnTypeFormatString,
 		VulnTypeUseAfterFree,
 		VulnTypeIntegerOverflow,
+		VulnTypeGeneral,
 	}
 
 	for _, vulnType := range vulnTypes {
@@ -125,6 +126,11 @@ func (r *PromptRenderer) RenderPrompt(
 
 	// Get framework-specific hints
 	frameworkHints := GetAllFrameworkHints(chunk.Frameworks, vulnType)
+	if vulnType == VulnTypeGeneral {
+		for _, t := range GeneralTypes {
+			frameworkHints = append(frameworkHints, GetAllFrameworkHints(chunk.Frameworks, t)...)
+		}
+	}
 	frameworks := chunk.Frameworks
 	if config.Ablated("frameworks") {
 		frameworkHints, frameworks = nil, nil
@@ -151,6 +157,12 @@ func (r *PromptRenderer) RenderPrompt(
 	}
 
 	return buf.String(), nil
+}
+
+// GeneralTypes are the web types the general prompt covers, in its order.
+var GeneralTypes = []VulnerabilityType{
+	VulnTypeSQLInjection, VulnTypeXSS, VulnTypeCommandInjection, VulnTypePathTraversal, VulnTypeSSRF,
+	VulnTypeXXEInjection, VulnTypeInsecureDeserialization, VulnTypeAuthIssue, VulnTypeCryptoIssue,
 }
 
 // getTemplateName maps vulnerability type to template filename
@@ -182,6 +194,8 @@ func getTemplateName(vulnType VulnerabilityType) string {
 		return "use_after_free"
 	case VulnTypeIntegerOverflow:
 		return "integer_overflow"
+	case VulnTypeGeneral:
+		return "general"
 	default:
 		return "unknown"
 	}

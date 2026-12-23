@@ -25,3 +25,11 @@ func TestWindowChunks_SkipsBlankWindows(t *testing.T) {
 		t.Fatalf("got %d chunks", n)
 	}
 }
+
+func TestWindowChunks_WholeFileIsOneChunk(t *testing.T) {
+	content := []byte("a = 1\nb = 2\n\nc = 3")
+	chunks := WindowChunks(content, "f.py", "python", nil, strings.Count(string(content), "\n")+1)
+	if len(chunks) != 1 || chunks[0].StartLine != 1 || chunks[0].EndLine != 4 {
+		t.Fatalf("expected one chunk for lines 1-4, got %+v", chunks)
+	}
+}

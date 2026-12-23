@@ -514,3 +514,25 @@ func TestRenderPrompt_PathRelativeToRoot(t *testing.T) {
 		t.Error("Expected prompt not to contain directory names above the root")
 	}
 }
+
+func TestRenderPrompt_GeneralCoversAllNineTypesWithTheirHints(t *testing.T) {
+	r, err := NewPromptRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := chunker.CodeChunk{FilePath: "a.py", StartLine: 1, EndLine: 1, Source: "x()", Frameworks: []string{"flask"}}
+	general, err := r.RenderPrompt(VulnTypeGeneral, chunk, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range GeneralTypes {
+		if !strings.Contains(general, "`"+string(typ)+"`") {
+			t.Errorf("general prompt does not cover %s", typ)
+		}
+		for _, hint := range GetAllFrameworkHints(chunk.Frameworks, typ) {
+			if !strings.Contains(general, hint) {
+				t.Errorf("general prompt is missing the flask hint for %s", typ)
+			}
+		}
+	}
+}
