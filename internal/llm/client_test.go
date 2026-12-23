@@ -238,6 +238,25 @@ func TestGapGPTBaseURL(t *testing.T) {
 	}
 }
 
+func TestClient_SendsTemperatureFromEnv(t *testing.T) {
+	t.Setenv("DEEPGUARD_TEMPERATURE", "0.7")
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{}"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	defer srv.Close()
+
+	if _, err := NewClientWithBaseURL("k", "m", srv.URL).Complete(context.Background(), "s", "u"); err != nil {
+		t.Fatal(err)
+	}
+	if temp, ok := body["temperature"].(float64); !ok || temp != 0.7 {
+		t.Fatalf("temperature = %v (present %v), want 0.7", body["temperature"], ok)
+	}
+}
+
 func TestClient_SendsTemperatureZero(t *testing.T) {
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -153,6 +153,8 @@ export DEEPGUARD_VERBOSE=true
 
 # Optional: any OpenAI-compatible provider, e.g. a local Ollama server
 # export DEEPGUARD_OPENAI_BASE_URL=http://localhost:11434/v1
+# Optional: sampling temperature, 0 by default
+# export DEEPGUARD_TEMPERATURE=0.7
 ```
 
 ---
