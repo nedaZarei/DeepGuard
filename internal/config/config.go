@@ -149,6 +149,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("openai_model", "gpt-4o-mini")
 	v.SetDefault("fallback_model", "")
 	v.SetDefault("worker_count", 5)
+	v.SetDefault("sink_gate", false)
+	v.SetDefault("sink_prefilter", false)
 	v.SetDefault("judge", false)
 	v.SetDefault("verify", false)
 	v.SetDefault("budget_cap", 3.0)
