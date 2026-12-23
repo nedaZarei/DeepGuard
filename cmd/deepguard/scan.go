@@ -61,6 +61,7 @@ func init() {
 	scanCmd.Flags().Float64("confidence-threshold", 0.5, "minimum confidence score (0.0-1.0) for reporting findings")
 	scanCmd.Flags().Int("workers", 5, "concurrent analysis workers (lower for rate-limited providers)")
 	scanCmd.Flags().Bool("sink-gate", false, "drop Python findings with no matching sink call within 3 lines")
+	scanCmd.Flags().Bool("sink-prefilter", false, "run each type's prompt only on Python chunks with a matching sink call")
 	scanCmd.Flags().Bool("judge", false, "adjudicate sites where several vulnerability types were reported")
 	scanCmd.Flags().Bool("verify", false, "re-check each remaining finding in isolation")
 
@@ -173,6 +174,9 @@ func validateScanFlags(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("sink-gate") {
 		cfg.SinkGate, _ = cmd.Flags().GetBool("sink-gate")
 	}
+	if cmd.Flags().Changed("sink-prefilter") {
+		cfg.SinkPrefilter, _ = cmd.Flags().GetBool("sink-prefilter")
+	}
 	if cmd.Flags().Changed("judge") {
 		cfg.Judge, _ = cmd.Flags().GetBool("judge")
 	}
@@ -204,6 +208,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 		Float64("budget_cap", cfg.BudgetCap).
 		Float64("confidence_threshold", cfg.ConfidenceThreshold).
 		Bool("sink_gate", cfg.SinkGate).
+		Bool("sink_prefilter", cfg.SinkPrefilter).
 		Bool("judge", cfg.Judge).
 		Bool("verify", cfg.Verify).
 		Msg("Scan configuration")
@@ -285,6 +290,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	orchConfig.FallbackModel = cfg.FallbackModel
 	orchConfig.WorkerCount = cfg.WorkerCount
 	orchConfig.ScanRoot = cfg.ScanPath
+	orchConfig.SinkPrefilter = cfg.SinkPrefilter
 	orc, err := orchestrator.NewOrchestrator(orchConfig, llmClient, cfg.OpenAIModel)
 	if err != nil {
 		return fmt.Errorf("failed to create orchestrator: %w", err)
@@ -435,10 +441,11 @@ func runScan(cmd *cobra.Command, args []string) error {
 				Failed:    analysisStats.Failed,
 				Complete:  analysisStats.Failed == 0,
 			},
-			LineSnap: &snapStats,
-			SinkGate: sinkGateStats,
-			Judge:    judgeStats,
-			Verify:   verifyStats,
+			LineSnap:      &snapStats,
+			SinkPrefilter: cfg.SinkPrefilter,
+			SinkGate:      sinkGateStats,
+			Judge:         judgeStats,
+			Verify:        verifyStats,
 			Filtering: &report.FilteringStats{
 				Enabled:          filterStats.Enabled,
 				ThresholdUsed:    filterStats.ThresholdUsed,

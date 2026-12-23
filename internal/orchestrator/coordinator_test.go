@@ -2,7 +2,11 @@ package orchestrator
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -277,5 +281,36 @@ func TestOrchestrator_StatsConcurrentSafe(t *testing.T) {
 	wg.Wait()
 	if s := o.Stats(); s.Attempted != 50 || s.Failed != 25 {
 		t.Errorf("Stats() = %+v, want Attempted=50 Failed=25", s)
+	}
+}
+
+func TestAnalyzeRepositoryAllTypes_SinkPrefilterSkipsTypesWithoutSink(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"findings\":[]}"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+	}))
+	defer srv.Close()
+
+	chunk := chunker.CodeChunk{FilePath: "/app/db.py", StartLine: 1, EndLine: 3, FunctionName: "get", Language: "python",
+		Source: "def get(i):\n    cur.execute('select * from t where id=' + i)\n    return cur.fetchone()\n"}
+	for _, tc := range []struct {
+		prefilter bool
+		want      int32
+	}{{false, 9}, {true, 1}} {
+		calls.Store(0)
+		cfg := DefaultConfig()
+		cfg.SinkPrefilter = tc.prefilter
+		o, err := NewOrchestrator(cfg, llm.NewClientWithBaseURL("k", "m", srv.URL), "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := o.AnalyzeRepositoryAllTypes(context.Background(), []chunker.CodeChunk{chunk}); err != nil {
+			t.Fatal(err)
+		}
+		if got := calls.Load(); got != tc.want {
+			t.Errorf("prefilter=%v: %d model calls, want %d", tc.prefilter, got, tc.want)
+		}
 	}
 }

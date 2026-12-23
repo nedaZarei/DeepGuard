@@ -6,6 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/Neda-Zarei/deep-guard/internal/chunker"
 	"github.com/Neda-Zarei/deep-guard/internal/report"
 )
 
@@ -21,6 +22,13 @@ var sinkPatterns = map[string]*regexp.Regexp{
 	"xxe_injection":            regexp.MustCompile(`etree|minidom|lxml|XMLParser|parseString|xml\.sax|xml\.dom`),
 	"auth_issue":               regexp.MustCompile(`@\w*\.?route\(|@app\.(get|post|put|delete)\(|jwt\.decode|session\[`),
 	"crypto_issue":             regexp.MustCompile(`md5|sha1|\bDES\b|\brandom\.|SECRET_KEY|ECB|password\s*=\s*['"]`),
+}
+
+// SinkInChunk reports whether vulnType's prompt should run on the chunk: false only
+// for a Python chunk where that type's sink pattern matches nowhere.
+func SinkInChunk(vulnType string, c chunker.CodeChunk) bool {
+	rx, ok := sinkPatterns[vulnType]
+	return !ok || filepath.Ext(c.FilePath) != ".py" || rx.MatchString(c.Source)
 }
 
 // SinkWindow is how many lines from the finding the sink may be, chosen on the
