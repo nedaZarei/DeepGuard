@@ -49,6 +49,11 @@ for repo in "${REPOS[@]}"; do
     report="$(ls -t "$scan_out"/scan-*.json 2>/dev/null | head -1 || true)"
   fi
   [ -n "$report" ] || { echo "no report for $repo"; continue; }
+  if python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["scan_metadata"].get("analysis") or {}; sys.exit(0 if a.get("attempted") and a.get("failed")==a.get("attempted") else 1)' "$report"; then
+    mv "$report" "$report.failed"
+    echo "every model call failed for $repo (is the model server up?); report moved to $report.failed"
+    exit 1
+  fi
   if ! python3 "$ROOT/scripts/realvuln_adapter.py" "$report" "$src" "$RV/scan-results/$repo/$SLUG/results.json"; then
     echo "  ADAPTER FAILED for $repo - skipping, continuing batch"
     continue
