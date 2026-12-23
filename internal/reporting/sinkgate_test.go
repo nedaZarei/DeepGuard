@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/Neda-Zarei/deep-guard/internal/chunker"
 	"github.com/Neda-Zarei/deep-guard/internal/report"
 )
 
@@ -49,5 +50,24 @@ func TestSinkGate_PassesUnreadableFiles(t *testing.T) {
 	out, st := GateOnSinks([]report.Finding{find("/no/such/file.py", 1, "xss", "", 0.9)}, zerolog.Nop())
 	if len(out) != 1 || st.FileUnreadable != 1 {
 		t.Fatalf("expected passed through, got %d findings, stats=%+v", len(out), st)
+	}
+}
+
+func TestSinkInChunk_OnlyRejectsPythonChunksWithoutTheTypesSink(t *testing.T) {
+	py := chunker.CodeChunk{FilePath: "/app/db.py", Source: "def get(i):\n    cur.execute(q + i)\n"}
+	js := chunker.CodeChunk{FilePath: "/app/db.js", Source: "function get(i) { return 1 }\n"}
+	for _, tc := range []struct {
+		vulnType string
+		chunk    chunker.CodeChunk
+		want     bool
+	}{
+		{"sql_injection", py, true},
+		{"command_injection", py, false},
+		{"command_injection", js, true},
+		{"general", py, true},
+	} {
+		if got := SinkInChunk(tc.vulnType, tc.chunk); got != tc.want {
+			t.Errorf("SinkInChunk(%s, %s) = %v, want %v", tc.vulnType, tc.chunk.FilePath, got, tc.want)
+		}
 	}
 }

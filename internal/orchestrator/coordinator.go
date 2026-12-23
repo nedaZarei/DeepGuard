@@ -12,6 +12,7 @@ import (
 	"github.com/Neda-Zarei/deep-guard/internal/config"
 	"github.com/Neda-Zarei/deep-guard/internal/llm"
 	"github.com/Neda-Zarei/deep-guard/internal/rag"
+	"github.com/Neda-Zarei/deep-guard/internal/reporting"
 	"github.com/Neda-Zarei/deep-guard/pkg/types"
 	"github.com/rs/zerolog/log"
 )
@@ -337,7 +338,26 @@ func (o *Orchestrator) AnalyzeRepositoryAllTypes(
 			Str("vuln_type", vulnType).
 			Msg("scanning for vulnerability type")
 
-		findings, err := o.AnalyzeRepository(ctx, chunks, vulnType)
+		typeChunks := chunks
+		if o.config.SinkPrefilter {
+			typeChunks = make([]chunker.CodeChunk, 0, len(chunks))
+			for _, c := range chunks {
+				if reporting.SinkInChunk(vulnType, c) {
+					typeChunks = append(typeChunks, c)
+				}
+			}
+			log.Info().
+				Str("component", "orchestrator").
+				Str("vuln_type", vulnType).
+				Int("chunks", len(typeChunks)).
+				Int("skipped", len(chunks)-len(typeChunks)).
+				Msg("sink prefilter")
+			if len(typeChunks) == 0 {
+				continue
+			}
+		}
+
+		findings, err := o.AnalyzeRepository(ctx, typeChunks, vulnType)
 		if err != nil {
 			// Continue with other vulnerability types even if one fails
 			log.Error().

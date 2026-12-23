@@ -50,6 +50,9 @@ type Config struct {
 	// SinkGate drops Python findings with no matching sink call nearby, after line snapping.
 	SinkGate bool `mapstructure:"sink_gate"`
 
+	// SinkPrefilter runs a type's prompt only on Python chunks where its sink pattern matches.
+	SinkPrefilter bool `mapstructure:"sink_prefilter"`
+
 	// Judge enables per-site type adjudication after line snapping.
 	Judge bool `mapstructure:"judge"`
 

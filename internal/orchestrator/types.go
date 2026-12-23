@@ -165,6 +165,7 @@ type OrchestratorConfig struct {
 	WorkChannelSize   int     // Size of work channel buffer (default: 100)
 	ResultChannelSize int     // Size of result channel buffer (default: 100)
 	ScanRoot          string  // Prompts show file paths relative to this
+	SinkPrefilter     bool    // Run a type's prompt only on chunks where its sink pattern matches
 }
 
 // DefaultConfig returns the default orchestrator configuration
