@@ -432,3 +432,17 @@ func TestValidate_WorkerCount(t *testing.T) {
 		t.Errorf("worker_count=0 should normalise to %d, got %d", DefaultWorkerCount, c.WorkerCount)
 	}
 }
+
+func TestLoadConfig_SinkFlagsFromEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DEEPGUARD_SINK_GATE", "true")
+	t.Setenv("DEEPGUARD_SINK_PREFILTER", "true")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if !cfg.SinkGate || !cfg.SinkPrefilter {
+		t.Errorf("sink_gate=%v sink_prefilter=%v, want both true", cfg.SinkGate, cfg.SinkPrefilter)
+	}
+}
