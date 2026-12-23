@@ -47,6 +47,9 @@ type Config struct {
 	// Env: DEEPGUARD_WORKER_COUNT
 	WorkerCount int `mapstructure:"worker_count"`
 
+	// SinkGate drops Python findings with no matching sink call nearby, after line snapping.
+	SinkGate bool `mapstructure:"sink_gate"`
+
 	// Judge enables per-site type adjudication after line snapping.
 	Judge bool `mapstructure:"judge"`
 

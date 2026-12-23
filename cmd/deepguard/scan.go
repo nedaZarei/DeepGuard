@@ -60,6 +60,7 @@ func init() {
 	scanCmd.Flags().StringSliceP("languages", "l", []string{"js", "ts", "python", "java"}, "languages to scan (comma-separated)")
 	scanCmd.Flags().Float64("confidence-threshold", 0.5, "minimum confidence score (0.0-1.0) for reporting findings")
 	scanCmd.Flags().Int("workers", 5, "concurrent analysis workers (lower for rate-limited providers)")
+	scanCmd.Flags().Bool("sink-gate", false, "drop Python findings with no matching sink call within 3 lines")
 	scanCmd.Flags().Bool("judge", false, "adjudicate sites where several vulnerability types were reported")
 	scanCmd.Flags().Bool("verify", false, "re-check each remaining finding in isolation")
 
@@ -169,6 +170,9 @@ func validateScanFlags(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("workers") {
 		cfg.WorkerCount, _ = cmd.Flags().GetInt("workers")
 	}
+	if cmd.Flags().Changed("sink-gate") {
+		cfg.SinkGate, _ = cmd.Flags().GetBool("sink-gate")
+	}
 	if cmd.Flags().Changed("judge") {
 		cfg.Judge, _ = cmd.Flags().GetBool("judge")
 	}
@@ -199,6 +203,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 		Str("model", cfg.OpenAIModel).
 		Float64("budget_cap", cfg.BudgetCap).
 		Float64("confidence_threshold", cfg.ConfidenceThreshold).
+		Bool("sink_gate", cfg.SinkGate).
 		Bool("judge", cfg.Judge).
 		Bool("verify", cfg.Verify).
 		Msg("Scan configuration")
@@ -370,6 +375,12 @@ func runScan(cmd *cobra.Command, args []string) error {
 		reportFindings, reporting.DefaultSnapMaxDistance, dropUnverifiable, log.Logger,
 	)
 
+	var sinkGateStats *report.SinkGateStats
+	if cfg.SinkGate {
+		gated, gs := reporting.GateOnSinks(snappedFindings, log.Logger)
+		snappedFindings, sinkGateStats = gated, &gs
+	}
+
 	var judgeStats *report.JudgeStats
 	if cfg.Judge {
 		judged, js := reporting.JudgeSites(ctx, snappedFindings, cfg.ScanPath, llmClient, log.Logger)
@@ -422,6 +433,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 				Complete:  analysisStats.Failed == 0,
 			},
 			LineSnap: &snapStats,
+			SinkGate: sinkGateStats,
 			Judge:    judgeStats,
 			Verify:   verifyStats,
 			Filtering: &report.FilteringStats{

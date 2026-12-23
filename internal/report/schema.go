@@ -33,6 +33,7 @@ type ScanMetadata struct {
 	ScanDurationSeconds int               `json:"scan_duration_seconds"`
 	Analysis            *AnalysisStats    `json:"analysis,omitempty"`    // Chunk-analysis completeness
 	LineSnap            *LineSnapStats    `json:"line_snap,omitempty"`   // Quote-anchored line correction
+	SinkGate            *SinkGateStats    `json:"sink_gate,omitempty"`   // Deterministic sink check
 	Judge               *JudgeStats       `json:"judge,omitempty"`       // Per-site type adjudication
 	Verify              *VerifyStats      `json:"verify,omitempty"`      // Per-finding re-check
 	Filtering           *FilteringStats   `json:"filtering,omitempty"`   // Optional filtering statistics
@@ -56,6 +57,17 @@ type LineSnapStats struct {
 	Dropped           int  `json:"dropped"`            // removed under the strict policy (subset of quote_not_found)
 	DuplicatesRemoved int  `json:"duplicates_removed"` // same file+line+type collapsed after snapping
 	KeptFindings      int  `json:"kept_findings"`
+}
+
+// SinkGateStats records the deterministic sink check.
+type SinkGateStats struct {
+	Enabled        bool `json:"enabled"`
+	Window         int  `json:"window"`
+	TotalFindings  int  `json:"total_findings"`
+	Checked        int  `json:"checked"`         // Python findings of a type with a sink pattern
+	FileUnreadable int  `json:"file_unreadable"` // kept unchecked
+	Removed        int  `json:"removed"`
+	KeptFindings   int  `json:"kept_findings"`
 }
 
 // JudgeStats records the per-site type adjudication.
